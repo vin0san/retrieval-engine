@@ -74,10 +74,10 @@ Raw Markdown Documents
 ### v1 — Working, Correctness-Validated Pipeline
 
 - [x] Markdown ingestion + chunking
-- [ ] Optimize embedding inference through ONNX Runtime, 
+- [x] Optimize embedding inference through ONNX Runtime, 
       then investigate quantization and measure its impact on throughput and latency, batched serving
-- [ ] Custom HNSW implementation
-- [ ] Recall@k validation against brute-force ground truth (correctness proof, 
+- [x] Custom HNSW implementation
+- [x] Recall@k validation against brute-force ground truth (correctness proof, 
       not a formal eval harness)
 - [ ] Cross-pipeline profiling (embed / search / generation time) — the 
       connective narrative tying the whole pipeline together
