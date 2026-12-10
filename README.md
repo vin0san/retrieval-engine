@@ -1,107 +1,116 @@
-# rag-hnsw-system
+# retrieval-engine
 
-A retrieval-augmented QA system over technical documentation, built to demonstrate 
-inference-serving and ANN systems engineering not framework-wrapper fluency.
+A retrieval-augmented QA system over technical documentation, built to demonstrate
+inference-serving and ANN systems engineering, not framework-wrapper fluency.
 
 ## Why This Project
 
-Most RAG portfolios wire together LangChain and a vector DB, which proves API 
-familiarity, not systems understanding. This project's implements HNSW from first principles to study graph-based ANN indexing and compare it against established libraries. used as the actual retrieval index, an 
-ONNX-quantized embedding pipeline, and cross-pipeline latency profiling the same 
-inference-optimization focus behind my other projects (skin-lesion-onnx-api).
+Most RAG portfolio projects wire together a framework and a vector database.
+That shows familiarity with the tools, not with how retrieval works underneath.
+
+This project builds the retrieval core itself:
+
+- a from-scratch HNSW index (Malkov & Yashunin) used as the real retrieval index
+- an ONNX-quantized embedding pipeline
+- per-stage latency profiling
+
+It follows the same PyTorch → ONNX → validated → quantized workflow as my
+skin-lesion-onnx-api project.
 
 ## What's Raw vs. What's a Library
 
-Deliberate, not default. Solved infrastructure (serialization, HTTP framework, 
-LLM API calls) is used as-is. Anything that's the actual skill being demonstrated 
-(chunking, HNSW, batched inference serving, profiling) is hand-built.
+Deliberate, not default.
+Solved infrastructure (serialization, HTTP framework, LLM API calls) is used as-is.
+The parts that demonstrate the skill (chunking, HNSW, batched inference, profiling) are hand-built.
 
 | Layer | Raw | Library |
 |---|---|---|
-| Ingestion | Markdown loading, chunking | jsonl/parquet storage |
-| Embedding | Batched inference serving | ONNX export, quantization (`optimum`, `onnxruntime`) |
+| Ingestion | Markdown loading, chunking | JSON / NumPy storage |
+| Embedding | Batched inference | ONNX export, quantization (`optimum`, `onnxruntime`) |
 | Retrieval core | HNSW, brute-force ground truth, profiling | FAISS (v2 baseline comparison only) |
-| Generation | — | Thin LLM API wrapper (deliberately minimal — not this project's focus) |
-| Serving | — | FastAPI, Docker (reusing prior project's competency) |
+| Generation | — | Thin LLM API wrapper (deliberately minimal) |
+| Serving | — | FastAPI, Docker |
 
 ## Corpus
 
-Current corpus:
-- ONNX Runtime documentation
-- vLLM documentation
+ONNX Runtime and vLLM documentation (plain Markdown, chosen to avoid
+PDF/AST-parsing detours that don't serve the core goal).
 
-(Current chunk count depends on ingestion configuration.)
+- 393 documents (216 vLLM, 177 ONNX Runtime)
+- 7,190 chunks after removing 4 exact duplicates
+- chunk size: 15–253 tokens, average ~145
 
-chosen specifically to avoid AST-parsing/PDF-extraction detours 
-that don't serve the core differentiator. Scale for the actual HNSW-vs-FAISS 
-benchmark comes from a public ANN dataset in v2, not the doc corpus — brute-force 
-search over a few thousand vectors is sub-millisecond regardless of index quality, 
-so a meaningful latency comparison needs real scale, which doc scraping can't provide.
+A doc corpus this size is enough for a working retrieval demo, but too small for
+a meaningful latency comparison. Brute-force search over ~7K vectors is already
+a few milliseconds. The large-scale HNSW vs. FAISS benchmark in v2 will use a
+public ANN dataset instead.
 
 ## Architecture
 
 ```text
-Raw Markdown Documents
-        │
-        ▼
-     Loader
-        │
-        ▼
-      RawDoc
-        │
-        ▼
-     Chunker
-        │
-        ▼
-      Chunk[]
-        │
-        ▼
-   chunks.json
+Built:
+  Markdown docs → Loader → Chunker → chunks.json
+  chunks.json → Batched ONNX (INT8) embedding → embeddings.npy
+  embeddings.npy → HNSW index (+ brute-force ground truth)
+
+Planned:
+  query → embed → HNSW search → LLM generation → answer (FastAPI)
 ```
 
-## Current Status
+## Results So Far
 
-**Phase 1 (Ingestion) — complete.**
+**Ingestion**
+- Frontmatter removal and code-fence-aware paragraph splitting
+- Token-aware chunking with the `bge-small-en-v1.5` tokenizer
+- Hard 256-token budget, verified on every chunk
 
-- Recursive markdown loading, tagged by source
-- Frontmatter removal, code-fence-aware paragraph splitting
-- Token-aware chunking (BAAI/bge-small-en-v1.5 tokenizer) with sliding-window 
-  fallback for oversized paragraphs, hard budget verification
-- 7,083 chunks generated and validated (before final corpus-level checks)
+**Embedding pipeline**
+- ONNX export matches PyTorch: max absolute difference ~1.3e-7
+- INT8 dynamic quantization: 133 MB → 33.8 MB (~3.9x smaller)
+- FP32 vs. INT8 cosine similarity: 0.988–0.994 (5 sample texts)
+- Quantized model hosted on the HuggingFace Hub (`vin0san/bge-small-onnx-quantized`)
+
+**HNSW (from scratch, simple neighbor selection, M=16, ef_construction=200)**
+
+| Metric | Result |
+|---|---|
+| Recall@10 vs. brute force (ef_search=50) | 99.33% |
+| Queries | 30 (5 hand-written, 25 sampled from the corpus) |
+| Index build time | 31.8 s (~226 inserts/sec, pure Python) |
+| Avg search time | HNSW 3.4 ms, brute force 4.4 ms |
+
+Notes on reading these numbers:
+- 25 of the 30 queries are chunk texts from the corpus itself, so they are easier than real user questions.
+- At ~7K vectors, HNSW and vectorized brute force are comparable in speed.
+  This is expected. A real speed comparison needs far more vectors (v2).
+- On a synthetic 3,000-vector test, recall@1 rose from 0.80 at ef_search=1 to 1.00 at ef_search≥25.
 
 ## Roadmap
 
-### v1 — Working, Correctness-Validated Pipeline
+### v1
 
 - [x] Markdown ingestion + chunking
-- [x] Optimize embedding inference through ONNX Runtime, 
-      then investigate quantization and measure its impact on throughput and latency, batched serving
-- [x] Custom HNSW implementation
-- [x] Recall@k validation against brute-force ground truth (correctness proof, 
-      not a formal eval harness)
-- [ ] Cross-pipeline profiling (embed / search / generation time) — the 
-      connective narrative tying the whole pipeline together
+- [x] ONNX export validated against PyTorch, INT8 quantization, batched embedding
+- [x] Brute-force ground truth
+- [x] Custom HNSW + recall@k validation against brute force
+- [ ] Cross-pipeline profiling (embed / search / generation), including FP32 vs. INT8 embedding throughput
 - [ ] Thin generation wrapper
-- [ ] FastAPI serving layer, containerized, deployed demo
+- [ ] FastAPI serving, Docker, deployed demo
 
-### v2 — Stress Test (deferred, explicit reasons below)
+### v2
 
-- [ ] Large-scale HNSW vs. FAISS benchmark on a public ANN dataset (SIFT1M or 
-      GloVe) — recall/latency/build-time curves at real scale
+- [ ] Large-scale HNSW vs. FAISS benchmark (SIFT1M or GloVe): recall, latency, build time, memory
 - [ ] C++ port of the HNSW hot path
 
 ### Considered, Deliberately Deferred
 
-These are real, valuable skills that belong to a different project's story 
-(search-relevance engineering), and stacking them here would dilute one sharp 
-narrative into several shallow ones:
+These belong to a search-relevance project, and adding them here would dilute the focus:
 
-- Hybrid retrieval (BM25 + dense fusion), reranking
-- Formal retrieval-quality eval harness (MRR, Precision@k) — the recall@k check 
-  above is a correctness proof, not this
+- Hybrid retrieval (BM25 + dense), reranking
+- Formal retrieval-quality eval harness (MRR, Precision@k). The recall@k check above is a correctness test, not this.
 - AST-aware chunking
-- Swappable vector-store backends (pgvector, etc.) — no driving need identified
+- Swappable vector-store backends (pgvector, etc.)
 
 ## Stack
 
-Python, PyTorch → ONNX, `onnxruntime`, FastAPI, Docker.
+Python, ONNX Runtime, `optimum`, FastAPI (planned), Docker (planned).
