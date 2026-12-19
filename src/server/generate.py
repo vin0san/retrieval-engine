@@ -38,7 +38,7 @@ def build_prompt(query: str, chunks: list[dict]) -> str:
     )
 
 
-def _call_llm(prompt: str, timeout: float = 30.0) -> str:
+def _call_llm(prompt: str, timeout: float = 45.0) -> str:
     """Isolated provider call (Google AI Studio / Gemini REST API).
     Swap this function body to change providers without touching the rest of the pipeline.
     """
