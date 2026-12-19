@@ -146,5 +146,10 @@ def run_batched_embedding():
     logger.info(f"Successfully saved embeddings to {OUTPUT_PATH}")
 
 
+def embed_query(text: str, ort_model, tokenizer) -> np.ndarray:
+    """Generate a single normalized 1D embedding vector for a query string."""
+    embeddings = embed_batch([text], ort_model, tokenizer)
+    return embeddings[0] 
+
 if __name__ == "__main__":
     run_batched_embedding()
