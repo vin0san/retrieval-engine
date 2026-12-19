@@ -1,0 +1,25 @@
+# Data & Model Binaries
+data/raw/
+data/processed/
+data/processed/hnsw_index.pkl
+models/
+*.bin
+*.onnx
+
+# Python / Virtual Environment
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.env
+
+
+# extra files
+scratch_pad.py
+scratch_pad.ipynb
+demo.py
